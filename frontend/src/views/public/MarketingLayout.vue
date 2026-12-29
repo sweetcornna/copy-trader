@@ -93,11 +93,7 @@ onBeforeUnmount(() => {
           <router-link class="m-wordmark" to="/">
             <span class="glyph"></span><span>Copy Trader</span>
           </router-link>
-          <div class="foot-status">
-            <div class="st"><span class="dot"></span><b>{{ t('marketing.layout.footer.status.operational') }}</b> · {{ t('marketing.layout.footer.status.operationalSuffix') }}</div>
-            <div class="st"><span class="dot"></span>{{ t('marketing.layout.footer.status.latency') }} · <b>1.8 ms</b> {{ t('marketing.layout.footer.status.latencyUnit') }}</div>
-            <div class="st"><span class="dot amber"></span>{{ t('marketing.layout.footer.status.subscribers') }} · <b>1 247</b> {{ t('marketing.layout.footer.status.subscribersUnit') }}</div>
-          </div>
+          <p class="foot-status">{{ t('marketing.layout.footer.dataNote') }}</p>
         </div>
 
         <div class="foot-col">
@@ -111,9 +107,8 @@ onBeforeUnmount(() => {
         <div class="foot-col">
           <h5>{{ t('marketing.layout.footer.resources.title') }}</h5>
           <router-link to="/tutorial">{{ t('marketing.layout.footer.resources.documentation') }}</router-link>
-          <router-link to="/tutorial">{{ t('marketing.layout.footer.resources.api') }}</router-link>
           <router-link to="/console/system">{{ t('marketing.layout.footer.resources.status') }}</router-link>
-          <router-link to="/tutorial">{{ t('marketing.layout.footer.resources.changelog') }}</router-link>
+          <router-link to="/login">{{ t('marketing.layout.nav.login') }}</router-link>
         </div>
 
         <div class="foot-col">
@@ -142,13 +137,6 @@ onBeforeUnmount(() => {
 <style scoped>
 /* All selectors are nested under .marketing-site so light Swiss styling
    never reaches the dark D1 console. */
-
-.marketing-site .m-wrap {
-  max-width: var(--m-maxw);
-  margin: 0 auto;
-  padding-left: var(--m-pad);
-  padding-right: var(--m-pad);
-}
 
 /* ── nav ── */
 .marketing-site .m-nav {
@@ -272,42 +260,6 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-/* shared button */
-.marketing-site .m-btn {
-  font-family: var(--m-font-display);
-  font-size: 13.5px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  padding: 9px 17px;
-  border: 1px solid var(--m-ink);
-  background: var(--m-ink);
-  color: var(--m-paper);
-  cursor: pointer;
-  border-radius: var(--m-radius);
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-.marketing-site .m-btn:hover {
-  background: var(--m-accent);
-  border-color: var(--m-accent);
-}
-.marketing-site .m-btn .arw {
-  font-family: var(--m-font-mono);
-  font-weight: 400;
-}
-.marketing-site .m-btn-accent {
-  background: var(--m-accent);
-  border-color: var(--m-accent);
-  color: var(--m-paper);
-}
-.marketing-site .m-btn-accent:hover {
-  background: var(--m-ink);
-  border-color: var(--m-ink);
-}
-
 .marketing-site .m-main { position: relative; }
 
 /* ── footer ── */
@@ -324,32 +276,11 @@ onBeforeUnmount(() => {
 }
 .marketing-site .foot-brand .m-wordmark { margin-bottom: 18px; }
 .marketing-site .foot-status {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  font-family: var(--m-font-mono);
-  font-size: 11px;
-  color: var(--m-ink-3);
-  letter-spacing: 0.03em;
+  color: var(--m-ink-2);
+  max-width: 32ch;
+  font-size: 13px;
+  line-height: 1.6;
 }
-.marketing-site .foot-status .st {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.marketing-site .foot-status .st .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--m-pos);
-  box-shadow: 0 0 0 3px rgba(22, 122, 60, 0.12);
-  flex: none;
-}
-.marketing-site .foot-status .st .dot.amber {
-  background: var(--m-accent);
-  box-shadow: 0 0 0 3px rgba(255, 77, 0, 0.12);
-}
-.marketing-site .foot-status .st b { color: var(--m-ink); font-weight: 500; }
 
 .marketing-site .foot-col h5 {
   font-family: var(--m-font-mono);
@@ -441,5 +372,10 @@ onBeforeUnmount(() => {
   .marketing-site .m-wordmark .sub { display: none; }
   .marketing-site .m-nav-inner { height: 58px; }
   .marketing-site .m-lang { padding: 4px 7px; }
+}
+@media (max-width: 360px) {
+  .marketing-site .m-wordmark { font-size: 15px; gap: 6px; }
+  .marketing-site .m-btn { padding: 7px 9px; }
+  .marketing-site .m-btn .arw { display: none; }
 }
 </style>

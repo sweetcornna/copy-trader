@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as echarts from 'echarts'
-import { usePublicTraders } from '@/composables/usePublicTraders'
+import { examples } from '@/views/public/examples'
 
 const { t } = useI18n()
 
@@ -15,7 +15,6 @@ interface SignalSource {
   name: string
   badgeKey: string
   hl?: boolean
-  tag?: string
   bodyKey: string
   statKey: string
 }
@@ -37,27 +36,26 @@ const sources: SignalSource[] = [
     name: 'Hyperliquid',
     badgeKey: 'onchainNative',
     hl: true,
-    tag: '<200ms',
     bodyKey: 's01Body',
     statKey: 's01Stat'
   },
   {
     no: 'S·02',
-    name: 'OKX copy desks',
+    name: 'OKX',
     badgeKey: 'publicApi',
     bodyKey: 's02Body',
     statKey: 's02Stat'
   },
   {
     no: 'S·03',
-    name: 'On-chain smart money',
+    name: 'onchainName',
     badgeKey: 'multiChain',
     bodyKey: 's03Body',
     statKey: 's03Stat'
   },
   {
     no: 'S·04',
-    name: 'Binance copy desks',
+    name: 'Binance',
     badgeKey: 'leadTraders',
     bodyKey: 's04Body',
     statKey: 's04Stat'
@@ -120,31 +118,15 @@ const principles: Principle[] = [
   { no: '04', pKey: 'p4' }
 ]
 
-/* ── multi-account / risk infra static metrics (account data) ── */
-const egressIps = ['8.211.140.223', '43.153.149.108', '101.36.104.169', '47.245.8.141']
+// Documentation addresses, never actual account or network settings.
+const egressIps = ['192.0.2.10', '192.0.2.11', '192.0.2.12', '192.0.2.13']
 
 /* risk controls: IDs only; k/v/m copy resolves via marketing.features.isolation.* */
 const riskControls = [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }]
 
-/* ── attribution: real curve from the top leader (illustrative) ─
-   Public data via the shared composable: mock-seeded (never empty), then
-   silently upgraded to live rows. Derivations stay reactive via computed. */
-const { traders } = usePublicTraders()
-const lead = computed(() => traders.value.find((t) => t.nickname === '茂茂大魔王') ?? traders.value[0])
-const negSample = computed(() => traders.value.find((t) => t.nickname === 'MaximizeSR'))
-
-const leadWinRate = computed(() => lead.value.win_rate ?? 0)
-const leadMaxDd = computed(() => lead.value.max_drawdown ?? 0)
-
-const attributionMetrics = computed(() => {
-  const knot = traders.value.find((t) => t.nickname === 'KNOTMAIN')
-  return [
-    { k: 'Sharpe', v: knot && knot.sharpe != null ? knot.sharpe.toFixed(2) : '3.20' },
-    { k: 'Calmar', v: '4.02' },
-    { k: 'MAR', v: '2.71' },
-    { k: 'Max DD', v: fmtPct(leadMaxDd.value) }
-  ]
-})
+const lead = examples[0]
+const negSample = examples[2]
+const balances = ['start', 'low', 'peak', 'end'] as const
 
 /* ── formatting helpers (千分位空格, tabular) ─────────────────── */
 function fmtNum(n: number, dp = 2): string {
@@ -163,52 +145,15 @@ function fmtPct(n: number): string {
   return sign + fmtNum(Math.abs(n), 2) + '%'
 }
 
-const leadPnl = computed(() => fmtSigned(lead.value.total_pnl, 2))
-const leadRoi = computed(() => fmtPct(lead.value.roi))
-const leadWin = computed(() => fmtNum(leadWinRate.value, 2) + '%')
-const leadDd = computed(() => fmtNum(leadMaxDd.value, 2) + '%')
-const leadDays = computed(() => fmtNum(lead.value.enrolled_days, 0))
-
 /* ── ECharts: illustrative equity (light, single orange line) ── */
 const chartEl = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
 let onResize: (() => void) | null = null
 
-function buildSeries(): number[] {
-  const N = 200
-  const START = 9179
-  const END = lead.value.total_pnl
-  const DD_CAP = leadMaxDd.value / 100
-  const OSC = 0.024
-  const mu = Math.log(END / START) / (N - 1)
-  const osc: number[] = []
-  for (let i = 0; i < N - 1; i++) {
-    osc.push(
-      Math.sin(i * 0.13) * 0.5 +
-        Math.sin(i * 0.071 + 0.7) * 0.55 +
-        Math.sin(i * 0.033 + 2.1) * 0.5 +
-        Math.cos(i * 0.017) * 0.35
-    )
-  }
-  const oscMean = osc.reduce((a, b) => a + b, 0) / (N - 1)
-  const rets = osc.map((o) => mu + (o - oscMean) * OSC)
-  const norm: number[] = [1]
-  let peak = 1
-  for (let i = 0; i < rets.length; i++) {
-    let raw = norm[i] * Math.exp(rets[i])
-    const floor = peak * (1 - DD_CAP)
-    if (raw < floor) raw = floor
-    if (raw > peak) peak = raw
-    norm.push(raw)
-  }
-  const k = END / START / norm[norm.length - 1]
-  return norm.map((x) => Math.round(x * k * START))
-}
-
 function drawChart(): void {
   if (!chartEl.value) return
   chart = echarts.init(chartEl.value, undefined, { renderer: 'canvas' })
-  const data = buildSeries()
+  const data = lead.curve
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   chart.setOption({
     animation: !reduce,
@@ -222,7 +167,7 @@ function drawChart(): void {
       boundaryGap: false,
       data: data.map((_, i) => i)
     },
-    yAxis: { type: 'value', show: false, scale: true, min: 0 },
+    yAxis: { type: 'value', show: false, scale: true },
     tooltip: {
       trigger: 'axis',
       backgroundColor: '#14161A',
@@ -233,7 +178,7 @@ function drawChart(): void {
       formatter: (params: unknown): string => {
         const arr = params as { value: number }[]
         const v = arr && arr[0] ? Number(arr[0].value) : 0
-        return 'EQUITY  ' + v.toLocaleString('en-US').replace(/,/g, ' ') + ' USDT'
+        return t('marketing.home.chartCard.sample') + ' · ' + v.toLocaleString('en-US').replace(/,/g, ' ') + ' USDT'
       },
       axisPointer: { type: 'line', lineStyle: { color: '#FF4D00', width: 1, type: 'solid' } }
     },
@@ -336,8 +281,7 @@ onBeforeUnmount(() => {
             <span class="badge" :class="{ on: s.hl }">{{ t('marketing.features.sources.badge.' + s.badgeKey) }}</span>
           </div>
           <h3>
-            <span :lang="/[㐀-鿿]/.test(s.name) ? 'zh' : undefined">{{ s.name }}</span>
-            <span v-if="s.tag" class="lat m-mono">{{ s.tag }}</span>
+            <span :lang="/[㐀-鿿]/.test(s.name) ? 'zh' : undefined">{{ s.name === 'onchainName' ? t('marketing.features.sources.onchainName') : s.name }}</span>
           </h3>
           <p>{{ t('marketing.features.sources.' + s.bodyKey) }}</p>
           <div class="src-stat m-mono">{{ t('marketing.features.sources.' + s.statKey) }}</div>
@@ -397,7 +341,7 @@ onBeforeUnmount(() => {
             <div v-for="(ip, i) in egressIps" :key="ip" class="ip-row">
               <span class="ip-acct m-mono">{{ t('marketing.features.isolation.acct') }}_0{{ i + 1 }}</span>
               <span class="ip-val m-mono">{{ ip }}</span>
-              <span class="ip-state m-mono pos">{{ t('marketing.features.isolation.stateEncrypted') }}</span>
+              <span class="ip-state m-mono">{{ t('marketing.features.isolation.example') }}</span>
             </div>
           </div>
           <div class="panel-foot m-mono">
@@ -440,65 +384,44 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="attr rv">
-        <!-- equity card (real leader, illustrative curve) -->
         <div class="chartcard">
           <div class="chead">
-            <div class="who">
-              <span class="nm" lang="zh">{{ lead.nickname }}</span>
-              <span class="ex m-mono">{{ lead.exchange.toUpperCase() }} · 币Coin</span>
-            </div>
-            <span class="pnl m-mono pos">{{ leadPnl }}</span>
+            <div class="who"><span class="nm">{{ t('marketing.home.chartCard.sample') }} {{ lead.id }}</span></div>
+            <span class="pnl m-mono pos">{{ fmtSigned(lead.pnl) }} USDT</span>
           </div>
           <div class="csub m-mono">
-            <span>{{ t('marketing.features.attribution.equityLabel') }}</span>
-            <span>{{ leadDays }} {{ t('marketing.features.attribution.daysLive') }}</span>
-            <span class="muted">{{ t('marketing.features.attribution.illustrative') }}</span>
+            <span>{{ t('marketing.home.chartCard.equity') }}</span>
+            <span>{{ t('marketing.home.chartCard.days', { n: lead.days }) }}</span>
           </div>
           <div ref="chartEl" class="equity-chart"></div>
           <div class="cfoot">
             <div class="m">
-              <div class="ml m-mono">{{ t('marketing.features.attribution.cfootRoi') }}</div>
-              <div class="mv m-mono pos">{{ leadRoi }}</div>
+              <div class="ml m-mono">ROI</div>
+              <div class="mv m-mono pos">{{ fmtPct(lead.roi) }}</div>
             </div>
             <div class="m">
-              <div class="ml m-mono">{{ t('marketing.features.attribution.cfootWin') }}</div>
-              <div class="mv m-mono">{{ leadWin }}</div>
-            </div>
-            <div class="m">
-              <div class="ml m-mono">{{ t('marketing.features.attribution.cfootDd') }}</div>
-              <div class="mv m-mono">{{ leadDd }}</div>
-            </div>
-            <div class="m">
-              <div class="ml m-mono">{{ t('marketing.features.attribution.cfootLatency') }}</div>
-              <div class="mv m-mono accent">1.8 ms</div>
+              <div class="ml m-mono">{{ t('marketing.home.chartCard.maxDd') }}</div>
+              <div class="mv m-mono">{{ fmtNum(lead.drawdown) }}%</div>
             </div>
           </div>
         </div>
-
-        <!-- attribution side: risk metrics + honest negative sample -->
         <div class="attr-side">
           <div class="metrics">
-            <div v-for="mtr in attributionMetrics" :key="mtr.k" class="metric">
-              <div class="mk m-mono">{{ mtr.k }}</div>
-              <div class="mvv m-mono">{{ mtr.v }}</div>
+            <div v-for="key in balances" :key="key" class="metric">
+              <div class="mk m-mono">{{ t('marketing.home.chartCard.' + key) }} · USDT</div>
+              <div class="mvv m-mono">{{ fmtNum(lead[key], 0) }}</div>
             </div>
           </div>
-
-          <div v-if="negSample" class="neg-card">
+          <div class="neg-card">
             <div class="neg-head m-mono">
               <span>{{ t('marketing.features.attribution.negHead') }}</span>
-              <span class="neg-flag">{{ t('marketing.features.attribution.negFlag') }}</span>
+              <span class="neg-flag">{{ t('marketing.home.chartCard.days', { n: negSample.days }) }}</span>
             </div>
             <div class="neg-row">
-              <span class="neg-nm">{{ negSample.nickname }}</span>
+              <span class="neg-nm">{{ t('marketing.home.chartCard.sample') }} {{ negSample.id }}</span>
               <span class="neg-pnl m-mono neg">{{ fmtPct(negSample.roi) }}</span>
             </div>
-            <p class="neg-note">
-              {{ t('marketing.features.attribution.negNoteA') }} {{ negSample.nickname }}
-              {{ t('marketing.features.attribution.negNoteB') }}
-              <span class="m-mono">{{ fmtPct(negSample.roi) }}</span>
-              {{ t('marketing.features.attribution.negNoteC') }}
-            </p>
+            <p class="neg-note">{{ t('marketing.features.attribution.negNote', { start: fmtNum(negSample.start, 0), end: fmtNum(negSample.end, 0) }) }}</p>
           </div>
         </div>
       </div>
@@ -533,7 +456,7 @@ onBeforeUnmount(() => {
     <section class="m-wrap">
       <div class="finalcta rv">
         <div class="fc-watermark" aria-hidden="true">
-          <span class="fw-fig m-mono"><span class="lt">&lt;</span>2</span>
+          <span class="fw-fig m-mono">CT</span>
           <span class="fw-unit m-mono">{{ t('marketing.features.cta.watermarkUnit') }}</span>
         </div>
         <div class="fc-grid">
@@ -704,15 +627,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: baseline;
   gap: 10px;
-}
-.marketing-site .m-features .src h3 .lat {
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  color: var(--m-accent);
-  border: 1px solid var(--m-accent);
-  border-radius: 999px;
-  padding: 2px 7px;
-  font-weight: 500;
 }
 .marketing-site .m-features .src p {
   font-size: 14px;
@@ -1280,5 +1194,9 @@ onBeforeUnmount(() => {
   /* tame the oversized final-CTA watermark so it stays inside the viewport */
   .marketing-site .m-features .fc-watermark .fw-fig { font-size: clamp(88px, 34vw, 130px); }
   .marketing-site .m-features .finalcta { padding-left: 22px; padding-right: 22px; }
+}
+.marketing-site .m-features .it:lang(zh) {
+  font-family: var(--m-font-display);
+  font-style: normal;
 }
 </style>

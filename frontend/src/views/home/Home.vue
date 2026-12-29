@@ -3,7 +3,8 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as echarts from 'echarts'
 import { usePublicTraders } from '@/composables/usePublicTraders'
-import type { Trader } from '@/api/traders'
+import CatalogPrices from '@/views/public/CatalogPrices.vue'
+import { examples } from '@/views/public/examples'
 
 const { t, locale } = useI18n()
 
@@ -33,10 +34,6 @@ function pnlStr(n: number): string {
 function roiStr(n: number): string {
   return (n >= 0 ? '+' : '') + fmt(n, 2) + '%'
 }
-function pctStr(n: number | null): string {
-  return n === null ? '—' : fmt(n, 2) + '%'
-}
-
 /* ── reveal-on-scroll (progressive enhancement; visible by default) ── */
 const reduceMotion =
   typeof window !== 'undefined' &&
@@ -47,20 +44,9 @@ let io: IntersectionObserver | null = null
 let failsafe: ReturnType<typeof setTimeout> | null = null
 let barTimer: ReturnType<typeof setTimeout> | null = null
 
-/* ── trader leaderboard teaser ──
-   Public leaderboard via the shared composable: mock-seeded so the board is
-   never empty, then silently upgraded to live data when the backend answers. */
-const { traders: allTraders } = usePublicTraders()
-
-/* Honest teaser slice — the six desks shown in the prototype, including
-   the negative sample MaximizeSR (−6.03%) displayed truthfully. */
-const teaserOrder = ['茂茂大魔王', '风火山林Trader', '牛的青山在', '寒星日照', 'KNOTMAIN', 'MaximizeSR']
-const teaser = computed<Trader[]>(() => {
-  const byName = new Map(allTraders.value.map((t) => [t.nickname, t]))
-  return teaserOrder
-    .map((nm) => byName.get(nm))
-    .filter((t): t is Trader => Boolean(t))
-})
+const { traders, source } = usePublicTraders()
+const [illustration] = examples
+const balances = ['start', 'low', 'peak', 'end'] as const
 
 /* ── monogram: CJK identity wins (first glyph); else up-to-2 Latin initials ── */
 function monogram(name: string): string {
@@ -75,19 +61,7 @@ function monogram(name: string): string {
   }
   return Array.from(name)[0] || '·'
 }
-function isCJK(name: string): boolean {
-  return /[㐀-鿿]/.test(name)
-}
-function isHidden(t: Trader): boolean {
-  return t.tags.includes('HIDDEN')
-}
-function srcLabel(t: Trader): string {
-  return t.exchange.toUpperCase() + ' · ' + (t.sharpe !== null ? '90D' : 'LIVE')
-}
-
-/* ── deterministic mini sparkline path from a trader's curve[] ── */
-function sparkPath(curve: number[] | undefined): string {
-  const pts = curve && curve.length ? curve : [1, 1, 1]
+function sparkPath(pts: number[]): string {
   const n = pts.length
   const h = 34
   const w = 100
@@ -121,34 +95,6 @@ const feats: Feat[] = [
 ]
 const filledBars = ref(false)
 
-/* ── pricing rows (faithful to prototype hairline comparison table) ──
-   label / cell text are i18n keys (marketing.home.pricing.rows.* +
-   .values.*) resolved via t() in template; the on/off/accent flags
-   are presentation data and stay here. */
-interface PriceRow {
-  label: string
-  trial: string
-  pro: string
-  inst: string
-  trialOff?: boolean
-  proOff?: boolean
-  instOff?: boolean
-  trialOn?: boolean
-  proOn?: boolean
-  instOn?: boolean
-  accent?: boolean
-}
-const priceRows: PriceRow[] = [
-  { label: 'accounts', trial: 'oneAccount', pro: 'fourAccounts', inst: 'unlimited' },
-  { label: 'copySlots', trial: 'oneSlot', pro: 'multipleSlots', inst: 'unlimited' },
-  { label: 'execSpeed', trial: 'standard', pro: 'priorityFast', inst: 'priorityRpc' },
-  { label: 'egressIp', trial: 'none', pro: 'included', inst: 'perAccount', trialOff: true, proOn: true, instOn: true },
-  { label: 'signalSources', trial: 'core', pro: 'allSixSources', inst: 'allSixSources', proOn: true, instOn: true },
-  { label: 'leadSeat', trial: 'none', pro: 'none', inst: 'eligible', trialOff: true, proOff: true, instOn: true },
-  { label: 'selfHost', trial: 'none', pro: 'none', inst: 'included', trialOff: true, proOff: true, instOn: true },
-  { label: 'perfFee', trial: 'zeroPct', pro: 'zeroPct', inst: 'zeroPct', accent: true }
-]
-
 /* ── hero equity chart (ECharts, light single-color orange) ── */
 const equityEl = ref<HTMLDivElement>()
 let chart: echarts.ECharts | null = null
@@ -165,41 +111,7 @@ function buildChart() {
   }
   chart = echarts.init(equityEl.value, undefined, { renderer: 'canvas' })
 
-  /* Illustrative equity series compounded in log-space from many small
-     bounded steps, anchored to the leader's headline metrics
-     (茂茂大魔王: +14 539.61% ROI, 2.57% max drawdown). The series carries
-     visible drawdown legs (no impossibly-smooth monotone climb) and lands
-     exactly on the terminal equity. Labelled ILLUSTRATIVE in the card. */
-  const N = 240
-  const START = 9179
-  const END = 1343829
-  const DD_CAP = 0.0256
-  const OSC = 0.024
-  const mu = Math.log(END / START) / (N - 1)
-  const osc: number[] = []
-  for (let i = 0; i < N - 1; i++) {
-    osc.push(
-      Math.sin(i * 0.13) * 0.5 +
-        Math.sin(i * 0.071 + 0.7) * 0.55 +
-        Math.sin(i * 0.033 + 2.1) * 0.5 +
-        Math.sin(i * 0.27 + 1.1) * 0.3 +
-        Math.cos(i * 0.017) * 0.35
-    )
-  }
-  const oscMean = osc.reduce((a, b) => a + b, 0) / (N - 1)
-  const rets = osc.map((o) => mu + (o - oscMean) * OSC)
-  const norm: number[] = [1]
-  let peak = 1
-  for (let i = 0; i < rets.length; i++) {
-    let raw = norm[i] * Math.exp(rets[i])
-    const floor = peak * (1 - DD_CAP)
-    if (raw < floor) raw = floor
-    if (raw > peak) peak = raw
-    norm.push(raw)
-  }
-  const k = END / START / norm[norm.length - 1]
-  const data = norm.map((x) => Math.round(x * k * START))
-
+  const data = illustration.curve
   chart.setOption({
     animation: !reduceMotion,
     animationDuration: 1400,
@@ -211,7 +123,7 @@ function buildChart() {
       boundaryGap: false,
       data: data.map((_, i) => i)
     },
-    yAxis: { type: 'value', show: false, scale: true, min: 0 },
+    yAxis: { type: 'value', show: false, scale: true },
     tooltip: {
       trigger: 'axis',
       backgroundColor: '#14161A',
@@ -222,7 +134,7 @@ function buildChart() {
       formatter: (params: unknown) => {
         const arr = params as Array<{ value: number }>
         const v = arr[0].value
-        return 'EQUITY  ' + v.toLocaleString('en-US').replace(/,/g, ' ') + ' USDT'
+        return t('marketing.home.chartCard.sample') + ' · ' + v.toLocaleString('en-US').replace(/,/g, ' ') + ' USDT'
       },
       axisPointer: { type: 'line', lineStyle: { color: '#FF4D00', width: 1, type: 'solid' } }
     },
@@ -298,7 +210,7 @@ onBeforeUnmount(() => {
     <!-- ░░ HERO ░░ -->
     <section class="hero m-wrap" id="top">
       <div class="hero-tag rv">
-        <span class="pill"><span class="blink"></span>{{ t('marketing.home.hero.pill') }}</span>
+        <span class="pill"><span class="guide-dot"></span>{{ t('marketing.home.hero.pill') }}</span>
         <span class="meta m-mono">{{ t('marketing.home.hero.meta') }}</span>
       </div>
 
@@ -306,7 +218,7 @@ onBeforeUnmount(() => {
         <div class="hero-left rv">
           <h1 class="display">
             {{ t('marketing.home.hero.title1') }}<br />
-            <span class="it">{{ t('marketing.home.hero.title2') }}</span><br />
+            <span class="it" :class="{ 'it-zh': isZh }">{{ t('marketing.home.hero.title2') }}</span><br />
             {{ t('marketing.home.hero.title3Pre') }} <span class="mark">{{ t('marketing.home.hero.title3Mark') }}</span>
           </h1>
           <p class="hero-sub">
@@ -324,66 +236,49 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="hero-right rv">
+          <div class="data-caption m-mono">{{ t('marketing.home.chartCard.illustrative') }}</div>
           <div class="ticker-strip">
-            <div class="cell">
-              <div class="k">{{ t('marketing.home.ticker.btc') }}</div>
-              <div class="v m-num">$74 180</div>
-              <div class="vs m-num m-neg">−1.97% 24h</div>
-            </div>
-            <div class="cell">
-              <div class="k">{{ t('marketing.home.ticker.fearGreed') }}</div>
-              <div class="v m-num">22</div>
-              <div class="vs m-neg">{{ t('marketing.home.ticker.extremeFear') }}</div>
-            </div>
-            <div class="cell">
-              <div class="k">{{ t('marketing.home.ticker.liquidated') }}</div>
-              <div class="v m-num">$289M</div>
-              <div class="vs m-num ink3">−1h $3.65M</div>
-            </div>
-            <div class="cell">
-              <div class="k">{{ t('marketing.home.ticker.funding') }}</div>
-              <div class="v m-num">+0.010%</div>
-              <div class="vs m-num m-pos">L/S 1.69</div>
+            <div v-for="key in balances" :key="key" class="cell">
+              <div class="k">{{ t('marketing.home.chartCard.' + key) }}</div>
+              <div class="v m-num">{{ fmt(illustration[key], 0) }}</div>
+              <div class="vs m-num ink3">USDT</div>
             </div>
           </div>
 
           <div class="chartcard">
             <div class="chead">
               <div class="who">
-                <span class="nm" lang="zh">茂茂大魔王</span>
-                <span class="ex">OKX · <span lang="zh">币Coin</span></span>
+                <span class="nm">{{ t('marketing.home.chartCard.sample') }} 01</span>
+                <span class="ex">{{ t('marketing.home.chartCard.pnl') }}</span>
               </div>
-              <span class="pnl m-num m-pos">+1 343 829.94</span>
+              <span class="pnl m-num m-pos">{{ pnlStr(illustration.pnl) }} USDT</span>
             </div>
             <div class="csub m-mono">
               <span>{{ t('marketing.home.chartCard.equity') }}</span>
-              <span>{{ t('marketing.home.chartCard.daysLivePre') }} 2 209 {{ t('marketing.home.chartCard.daysLiveSuffix') }}</span>
-              <span class="ink4">{{ t('marketing.home.chartCard.illustrative') }}</span>
+              <span>{{ t('marketing.home.chartCard.days', { n: illustration.days }) }}</span>
             </div>
             <div ref="equityEl" class="equity-chart"></div>
             <div class="cfoot">
-              <div class="m"><div class="ml">{{ t('marketing.home.chartCard.roi') }}</div><div class="mv m-num m-pos">+14 539.61%</div></div>
-              <div class="m"><div class="ml">{{ t('marketing.home.chartCard.winRate') }}</div><div class="mv m-num">34.40%</div></div>
-              <div class="m"><div class="ml">{{ t('marketing.home.chartCard.maxDd') }}</div><div class="mv m-num">2.57%</div></div>
-              <div class="m"><div class="ml">{{ t('marketing.home.chartCard.latency') }}</div><div class="mv m-num accent">1.8 ms</div></div>
+              <div class="m"><div class="ml">ROI</div><div class="mv m-num m-pos">{{ roiStr(illustration.roi) }}</div></div>
+              <div class="m"><div class="ml">{{ t('marketing.home.chartCard.maxDd') }}</div><div class="mv m-num">{{ fmt(illustration.drawdown) }}%</div></div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- evidence badges -->
+      <!-- Product overview -->
       <div class="badges rv">
         <div class="badge">
-          <div class="bnum m-num"><span class="mark">&lt;2</span><span class="u">ms</span></div>
-          <div class="blabel">{{ t('marketing.home.badges.latency') }}</div>
+          <div class="bnum m-num"><span class="mark">20+</span></div>
+          <div class="blabel">{{ t('marketing.home.badges.params') }}</div>
         </div>
         <div class="badge">
           <div class="bnum m-num">5<span class="u sep">×</span>6</div>
           <div class="blabel">{{ t('marketing.home.badges.sources') }}</div>
         </div>
         <div class="badge">
-          <div class="bnum m-num"><span class="mark">0%</span></div>
-          <div class="blabel">{{ t('marketing.home.badges.fee') }}</div>
+          <div class="bnum m-num"><span class="mark">2</span></div>
+          <div class="blabel">{{ t('marketing.home.badges.languages') }}</div>
         </div>
       </div>
     </section>
@@ -440,66 +335,56 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- ░░ TRADERS LEADERBOARD TEASER ░░ -->
     <section class="section m-wrap" id="traders">
       <div class="sec-head rv">
         <div>
           <div class="sec-idx m-mono">{{ t('marketing.home.traders.idx') }}</div>
-          <h2>{{ t('marketing.home.traders.titlePre') }}<br /><span class="it" :class="{ 'it-zh': isZh }">{{ t('marketing.home.traders.titleIt') }}</span>{{ t('marketing.home.traders.titlePost') }}</h2>
+          <h2>{{ t('marketing.home.traders.titlePre') }}<br /><span class="it" :class="{ 'it-zh': isZh }">{{ t('marketing.home.traders.titleIt') }}</span></h2>
         </div>
-        <p class="right">{{ t('marketing.home.traders.right') }}</p>
+        <p class="right" role="status">{{ t('marketing.home.traders.' + source) }}</p>
       </div>
 
-      <div class="rv">
-        <div class="traders">
-          <div v-for="tr in teaser" :key="tr.id" class="tcard">
-            <div class="thead">
-              <div class="avatar m-mono" aria-hidden="true">{{ monogram(tr.nickname) }}</div>
-              <div class="who">
-                <div class="nm">
-                  <span :lang="isCJK(tr.nickname) ? 'zh' : undefined">{{ tr.nickname }}</span>
-                  <span v-if="isHidden(tr)" class="badge-h m-mono">{{ t('marketing.home.traders.hidden') }}</span>
-                </div>
-                <div class="src m-mono">{{ srcLabel(tr) }}</div>
-              </div>
-            </div>
-
-            <div class="pnlrow">
-              <div class="pnlbig m-num" :class="tr.total_pnl >= 0 ? 'm-pos' : 'm-neg'">{{ pnlStr(tr.total_pnl) }}</div>
-              <div class="roi m-num" :class="tr.roi >= 0 ? 'm-pos' : 'm-neg'">{{ roiStr(tr.roi) }}</div>
-            </div>
-
-            <svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none">
-              <path
-                :d="sparkPath(tr.curve)"
-                fill="none"
-                :stroke="tr.total_pnl >= 0 ? 'var(--m-accent)' : 'var(--m-neg)'"
-                stroke-width="1.2"
-                vector-effect="non-scaling-stroke"
-              />
-            </svg>
-
-            <div class="grid4">
-              <div class="c"><div class="l m-mono">{{ t('marketing.home.traders.winRate') }}</div><div class="v m-num">{{ pctStr(tr.win_rate) }}</div></div>
-              <div class="c"><div class="l m-mono">{{ t('marketing.home.traders.maxDd') }}</div><div class="v m-num">{{ pctStr(tr.max_drawdown) }}</div></div>
-              <div class="c">
-                <div class="l m-mono">{{ tr.sharpe !== null ? t('marketing.home.traders.window') : t('marketing.home.traders.daysLive') }}</div>
-                <div class="v m-num">{{ tr.sharpe !== null ? '90d' : fmt(tr.enrolled_days, 0) }}</div>
-              </div>
-              <div class="c">
-                <div class="l m-mono">{{ tr.sharpe !== null ? t('marketing.home.traders.sharpe') : t('marketing.home.traders.mirrored') }}</div>
-                <div class="v m-num">{{ tr.sharpe !== null ? fmt(tr.sharpe, 2) : fmt(tr.scale, 2) }}</div>
-              </div>
-            </div>
-
-            <div class="tfoot">
-              <div class="scale m-mono">USDT · {{ tr.total_pnl >= 0 ? t('marketing.home.traders.eligible') : t('marketing.home.traders.studyOnly') }}</div>
-              <router-link class="copybtn m-mono-ctrl" to="/#traders">
-                {{ tr.total_pnl >= 0 ? t('marketing.home.traders.copyDesk') : t('marketing.home.traders.inspect') }} <span class="arw">→</span>
-              </router-link>
+      <div v-if="source === 'catalogue'" class="traders">
+        <article v-for="tr in traders" :key="tr.id" class="tcard">
+          <div class="thead">
+            <div class="avatar m-mono" aria-hidden="true">{{ monogram(tr.display_name || '·') }}</div>
+            <div class="who">
+              <div class="nm">{{ tr.display_name || t('marketing.home.traders.unnamed') }}</div>
+              <div class="src m-mono">{{ tr.exchange || '—' }}</div>
             </div>
           </div>
-        </div>
+          <div class="tfoot">
+            <span class="scale m-mono">{{ t('marketing.home.traders.lastActive') }}</span>
+            <time v-if="tr.last_active_at" :datetime="tr.last_active_at">{{ tr.last_active_at.slice(0, 10) }}</time>
+            <span v-else>—</span>
+          </div>
+        </article>
+      </div>
+      <div v-else-if="source !== 'loading'" class="traders">
+        <article v-for="tr in examples" :key="tr.id" class="tcard">
+          <div class="thead">
+            <div class="avatar m-mono" aria-hidden="true">{{ tr.id }}</div>
+            <div class="who">
+              <div class="nm">{{ t('marketing.home.chartCard.sample') }} {{ tr.id }}</div>
+              <div class="src m-mono">{{ t('marketing.home.chartCard.days', { n: tr.days }) }}</div>
+            </div>
+          </div>
+          <div class="pnlrow">
+            <div class="pnlbig m-num" :class="tr.pnl >= 0 ? 'm-pos' : 'm-neg'">{{ pnlStr(tr.pnl) }}</div>
+            <div class="roi m-num" :class="tr.roi >= 0 ? 'm-pos' : 'm-neg'">{{ roiStr(tr.roi) }}</div>
+          </div>
+          <svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
+            <path :d="sparkPath(tr.curve)" fill="none" :stroke="tr.pnl >= 0 ? 'var(--m-accent)' : 'var(--m-neg)'" stroke-width="1.2" vector-effect="non-scaling-stroke" />
+          </svg>
+          <div class="grid4">
+            <div class="c"><div class="l m-mono">{{ t('marketing.home.chartCard.start') }}</div><div class="v m-num">{{ fmt(tr.start, 0) }}</div></div>
+            <div class="c"><div class="l m-mono">{{ t('marketing.home.chartCard.end') }}</div><div class="v m-num">{{ fmt(tr.end, 0) }}</div></div>
+          </div>
+          <div class="tfoot">
+            <span class="scale m-mono">{{ t('marketing.home.chartCard.pnl') }} · USDT</span>
+            <router-link class="copybtn m-mono-ctrl" to="/features">{{ t('marketing.home.traders.inspect') }} →</router-link>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -558,63 +443,14 @@ onBeforeUnmount(() => {
         <p class="right">{{ t('marketing.home.pricing.right') }}</p>
       </div>
 
-      <div class="pricing-table rv">
-        <!-- column heads -->
-        <div class="pricing-row head-row">
-          <div class="pcell rowlabel blank"></div>
-          <div class="pcol-head">
-            <div class="pname m-mono">{{ t('marketing.home.pricing.cols.trialName') }}</div>
-            <div class="pprice m-num">{{ t('marketing.home.pricing.cols.trialPrice') }}</div>
-            <div class="pnote">{{ t('marketing.home.pricing.cols.trialNote') }}</div>
-          </div>
-          <div class="pcol-head recommend">
-            <div class="pname m-mono">{{ t('marketing.home.pricing.cols.proName') }}</div>
-            <div class="pprice m-num">$80<span class="per">{{ t('marketing.home.pricing.cols.proPer') }}</span></div>
-            <div class="pnote">{{ t('marketing.home.pricing.cols.proNote') }}</div>
-          </div>
-          <div class="pcol-head">
-            <div class="pname m-mono">{{ t('marketing.home.pricing.cols.instName') }}</div>
-            <div class="pprice m-num">{{ t('marketing.home.pricing.cols.instPrice') }}</div>
-            <div class="pnote">{{ t('marketing.home.pricing.cols.instNote') }}</div>
-          </div>
-        </div>
-
-        <div v-for="row in priceRows" :key="row.label" class="pricing-row">
-          <div class="pcell rowlabel m-mono">{{ t(`marketing.home.pricing.rows.${row.label}`) }}</div>
-          <div
-            class="pcell"
-            :class="{ 'feat-off': row.trialOff, 'feat-on': row.trialOn, accentcell: row.accent }"
-          >{{ t(`marketing.home.pricing.values.${row.trial}`) }}</div>
-          <div
-            class="pcell"
-            :class="{ 'feat-off': row.proOff, 'feat-on': row.proOn, accentcell: row.accent }"
-          >{{ t(`marketing.home.pricing.values.${row.pro}`) }}</div>
-          <div
-            class="pcell"
-            :class="{ 'feat-off': row.instOff, 'feat-on': row.instOn, accentcell: row.accent }"
-          >{{ t(`marketing.home.pricing.values.${row.inst}`) }}</div>
-        </div>
-
-        <div class="pricing-foot">
-          <div class="pcell rowlabel blank"></div>
-          <div class="pcell cta"><router-link class="m-btn btn-ghost" to="/register">{{ t('marketing.home.pricing.cta.free') }}</router-link></div>
-          <div class="pcell cta"><router-link class="m-btn m-btn-accent" to="/register">{{ t('marketing.home.pricing.cta.pro') }}</router-link></div>
-          <div class="pcell cta"><router-link class="m-btn btn-ghost" to="/pricing">{{ t('marketing.home.pricing.cta.talk') }}</router-link></div>
-        </div>
-      </div>
-
-      <div class="pricing-strip rv">
-        <div class="pi"><span class="marker m-mono">{{ t('marketing.home.pricing.strip.feeMarker') }}</span> {{ t('marketing.home.pricing.strip.fee') }}</div>
-        <div class="pi"><span class="marker m-mono">{{ t('marketing.home.pricing.strip.rebateMarker') }}</span> {{ t('marketing.home.pricing.strip.rebate') }}</div>
-        <div class="pi"><span class="marker m-mono">{{ t('marketing.home.pricing.strip.halfMarker') }}</span> {{ t('marketing.home.pricing.strip.half') }}</div>
-      </div>
+      <CatalogPrices />
     </section>
 
     <!-- ░░ FINAL CTA ░░ -->
     <section class="m-wrap">
       <div class="finalcta rv">
         <div class="fc-watermark" aria-hidden="true">
-          <span class="fw-fig m-mono"><span class="lt">&lt;</span>2</span>
+          <span class="fw-fig m-mono">CT</span>
           <span class="fw-unit m-mono">{{ t('marketing.home.finalCta.watermark') }}</span>
         </div>
         <div class="fc-grid">
@@ -691,19 +527,11 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
 }
-.marketing-site .home-stage .hero-tag .pill .blink {
+.marketing-site .home-stage .hero-tag .pill .guide-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--m-accent);
-  animation: m-pulse 1.8s ease-in-out infinite;
-}
-@keyframes m-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(0.7); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .marketing-site .home-stage .hero-tag .pill .blink { animation: none; }
 }
 .marketing-site .home-stage .hero-tag .meta {
   font-size: 11px;
@@ -718,8 +546,8 @@ onBeforeUnmount(() => {
   align-items: end;
 }
 .marketing-site .home-stage h1.display {
-  font-size: clamp(44px, 6.6vw, 92px);
-  line-height: 0.96;
+  font-size: clamp(36px, 5.7vw, 80px);
+  line-height: 1.08;
   font-weight: 600;
   letter-spacing: -0.035em;
   text-wrap: balance;
@@ -730,6 +558,7 @@ onBeforeUnmount(() => {
   font-weight: 400;
   letter-spacing: -0.01em;
 }
+.marketing-site .home-stage h1.display .it.it-zh { color: var(--m-ink); font-weight: 500; }
 .marketing-site .home-stage h1.display .mark { color: var(--m-accent); }
 .marketing-site .home-stage .hero-sub {
   font-size: 18px;
@@ -783,7 +612,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0.02em;
 }
 
-.marketing-site .home-stage .hero-right { position: relative; }
+.marketing-site .home-stage .hero-right { position: relative; min-width: 0; }
 .marketing-site .home-stage .ticker-strip {
   border: 1px solid var(--m-line);
   border-radius: 3px;
@@ -1151,16 +980,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
 }
-.marketing-site .home-stage .tcard .who .nm .badge-h {
-  font-size: 8.5px;
-  letter-spacing: 0.05em;
-  color: var(--m-accent);
-  border: 1px solid var(--m-accent);
-  border-radius: 999px;
-  padding: 1px 6px;
-  text-transform: uppercase;
-  font-weight: 500;
-}
 .marketing-site .home-stage .tcard .who .src {
   font-size: 10px;
   color: var(--m-ink-3);
@@ -1334,109 +1153,13 @@ onBeforeUnmount(() => {
 }
 .marketing-site .home-stage .prin p .em { color: var(--m-ink); font-weight: 500; }
 
-/* ── pricing ── */
-.marketing-site .home-stage .pricing-table {
-  border-top: 1px solid var(--m-ink);
-  border-left: 1px solid var(--m-line);
-}
-.marketing-site .home-stage .pricing-row,
-.marketing-site .home-stage .pricing-foot {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr;
-  border-bottom: 1px solid var(--m-line);
-}
-.marketing-site .home-stage .pcell {
-  padding: 18px 22px;
-  border-right: 1px solid var(--m-line);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.marketing-site .home-stage .pcell.rowlabel {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--m-ink-3);
-  background: var(--m-paper-2);
-}
-.marketing-site .home-stage .pcell.rowlabel.blank { background: var(--m-paper); }
-.marketing-site .home-stage .pcell.feat-on { color: var(--m-ink); }
-.marketing-site .home-stage .pcell.feat-off { color: var(--m-ink-4); }
-.marketing-site .home-stage .pcell.accentcell { color: var(--m-accent); font-weight: 500; }
-.marketing-site .home-stage .pcol-head { padding: 26px 22px 24px; }
-.marketing-site .home-stage .pcol-head.recommend { background: var(--m-ink); color: var(--m-paper); }
-.marketing-site .home-stage .pcol-head .pname {
+.marketing-site .home-stage .data-caption {
+  margin-bottom: 12px;
   font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--m-ink-3);
-  margin-bottom: 14px;
-}
-.marketing-site .home-stage .pcol-head.recommend .pname { color: var(--m-accent); }
-.marketing-site .home-stage .pcol-head .pprice {
-  font-size: 34px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  display: flex;
-  align-items: baseline;
-  gap: 3px;
-}
-.marketing-site .home-stage .pcol-head .pprice .per {
-  font-size: 12px;
-  color: var(--m-ink-3);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-.marketing-site .home-stage .pcol-head.recommend .pprice .per { color: var(--m-ink-4); }
-.marketing-site .home-stage .pcol-head .pnote {
-  font-size: 13px;
   color: var(--m-ink-2);
-  margin-top: 11px;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
 }
-.marketing-site .home-stage .pcol-head.recommend .pnote { color: var(--m-ink-4); }
-.marketing-site .home-stage .pcell.cta { padding: 18px 22px; }
-.marketing-site .home-stage .pcell.cta .m-btn { width: 100%; justify-content: center; }
-.marketing-site .home-stage .m-btn.btn-ghost {
-  background: transparent;
-  color: var(--m-ink);
-  border: 1px solid var(--m-line-strong);
-}
-.marketing-site .home-stage .m-btn.btn-ghost:hover {
-  background: var(--m-ink);
-  color: var(--m-paper);
-  border-color: var(--m-ink);
-}
-.marketing-site .home-stage .pricing-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-top: 24px;
-  padding: 18px 22px;
-  border: 1px solid var(--m-line);
-  border-radius: 3px;
-  background: var(--m-paper-2);
-}
-.marketing-site .home-stage .pricing-strip .pi {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-size: 13.5px;
-  color: var(--m-ink-2);
-  letter-spacing: -0.01em;
-}
-.marketing-site .home-stage .pricing-strip .pi .marker {
-  font-size: 11px;
-  color: var(--m-accent);
-  border: 1px solid var(--m-accent);
-  border-radius: 999px;
-  padding: 2px 8px;
-  letter-spacing: 0.04em;
-}
+.marketing-site .home-stage .tcard,
+.marketing-site .home-stage .tcard .who { min-width: 0; overflow-wrap: anywhere; }
 
 /* ── final cta ── */
 .marketing-site .home-stage .finalcta {
@@ -1569,7 +1292,7 @@ onBeforeUnmount(() => {
   .marketing-site .home-stage .feat:nth-child(3n) { border-right: 1px solid var(--m-line); }
 }
 
-/* ── intermediate ≤768: pricing table folds; 2-up grids → 1-up ── */
+/* ── intermediate ≤768: 2-up grids → 1-up ── */
 @media (max-width: 768px) {
   /* card grids → single column (avatars + 26px PnL would crowd at 2-up) */
   .marketing-site .home-stage .feat-grid,
@@ -1579,32 +1302,6 @@ onBeforeUnmount(() => {
   /* with one column the 3n right-rule reset is no longer relevant */
   .marketing-site .home-stage .feat:nth-child(3n) { border-right: 1px solid var(--m-line); }
 
-  /* pricing comparison table can no longer hold 4 columns on a phone:
-     fold to a stacked tier list (label row + 3 tier cells per row). */
-  .marketing-site .home-stage .pricing-row,
-  .marketing-site .home-stage .pricing-foot {
-    grid-template-columns: 1fr;
-  }
-  .marketing-site .home-stage .pricing-row .pcell,
-  .marketing-site .home-stage .pricing-foot .pcell,
-  .marketing-site .home-stage .pcol-head {
-    border-right: 0;
-  }
-  /* keep the row-label visible as a stacked group heading */
-  .marketing-site .home-stage .pricing-row .pcell.rowlabel { background: var(--m-paper-2); }
-  /* head row: 3 tier columns side-by-side above the stacked value rows */
-  .marketing-site .home-stage .pricing-row.head-row {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .marketing-site .home-stage .pricing-row.head-row .rowlabel.blank { display: none; }
-  .marketing-site .home-stage .pcol-head { padding: 20px 16px; }
-  .marketing-site .home-stage .pcol-head .pprice { font-size: 28px; }
-  /* CTA footer: 3 buttons in a row, full-width each */
-  .marketing-site .home-stage .pricing-foot {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .marketing-site .home-stage .pricing-foot .rowlabel.blank { display: none; }
-  .marketing-site .home-stage .pricing-foot .pcell.cta { padding: 14px; }
 }
 
 /* ── mobile ≤640: single-column everything; hairline grids reflow ── */
@@ -1629,16 +1326,6 @@ onBeforeUnmount(() => {
   .marketing-site .home-stage .trust-grp { grid-template-columns: 1fr; gap: 12px; }
   .marketing-site .home-stage .trust-grp .gitems { gap: 8px 20px; }
 
-  /* pricing tier heads stack to one column too (3-up too tight <640) */
-  .marketing-site .home-stage .pricing-row.head-row,
-  .marketing-site .home-stage .pricing-foot {
-    grid-template-columns: 1fr;
-  }
-  .marketing-site .home-stage .pcol-head { padding: 22px; }
-  .marketing-site .home-stage .pcol-head .pprice { font-size: 32px; }
-  /* pricing strip stacks its three claims */
-  .marketing-site .home-stage .pricing-strip { flex-direction: column; align-items: flex-start; }
-
   /* hero actions: keep CTA + link readable, allow wrap with tighter gap */
   .marketing-site .home-stage .hero-actions { gap: 16px; }
   .marketing-site .home-stage .hero-sub { font-size: 16px; margin-top: 22px; }
@@ -1658,6 +1345,7 @@ onBeforeUnmount(() => {
 @media (max-width: 420px) {
   /* shorten the equity chart a touch so the hero card isn't too tall */
   .marketing-site .home-stage .equity-chart { height: 150px; }
+  .marketing-site .home-stage h1.display { font-size: clamp(32px, 9.8vw, 40px); }
   /* chart head: name + big PnL can collide — let the PnL drop below */
   .marketing-site .home-stage .chartcard .chead {
     flex-wrap: wrap;

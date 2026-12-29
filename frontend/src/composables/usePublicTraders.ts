@@ -1,44 +1,37 @@
-import { ref, onMounted, type Ref } from 'vue'
-import { tradersApi, type Trader } from '@/api/traders'
-import { mockTraders } from '@/mock/data'
+import { onMounted, ref } from 'vue'
+import http, { useMock } from '@/api/axios'
+import { useAuthStore } from '@/stores/auth'
 
-/**
- * Shared data source for the PUBLIC marketing site (no auth, backend often down).
- *
- * Graceful degradation is the iron law:
- *  - initial value is ALWAYS mockTraders() → first paint / SSR / screenshots
- *    are never empty (no blank leaderboard, ever);
- *  - on mount we attempt to fetch the LIVE list via tradersApi.list;
- *  - success AND non-empty → replace with live data;
- *  - failure / exception / empty → silently keep the mock (no throw, no toast).
- *
- * The fetch is marked `silent` so the axios response interceptor skips its
- * ElMessage.error — a public visitor must never see a "请求失败" popup.
- *
- * Do NOT import mockTraders() directly in pages; consume this composable and
- * derive whatever subset you need with computed().
- */
-export function usePublicTraders(
-  params?: Parameters<typeof tradersApi.list>[0]
-): { traders: Ref<Trader[]>; loading: Ref<boolean> } {
-  // Seed with mock so the榜 is never empty on first render / SSR / screenshot.
-  const traders = ref<Trader[]>(mockTraders())
-  const loading = ref(false)
+// Only these catalogue fields are shown. Source-specific stats have no shared units.
+interface ListedTrader {
+  id: number
+  display_name: string | null
+  exchange: string | null
+  last_active_at: string | null
+  listed: boolean
+}
+
+type Source = 'demo' | 'guest' | 'loading' | 'catalogue' | 'empty' | 'unavailable'
+
+export function usePublicTraders() {
+  const auth = useAuthStore()
+  const traders = ref<ListedTrader[]>([])
+  const source = ref<Source>(useMock() ? 'demo' : auth.isAuthed ? 'loading' : 'guest')
 
   onMounted(async () => {
-    loading.value = true
+    // The catalogue requires sign-in. Public visitors see separately labelled examples.
+    if (source.value !== 'loading') return
     try {
-      const live = await tradersApi.list(params, { silent: true })
-      // Only adopt live data when it actually has rows; otherwise keep mock.
-      if (Array.isArray(live) && live.length > 0) {
-        traders.value = live
-      }
+      const page = await http.get<{ items: ListedTrader[] }>('/traders/', {
+        params: { listed: true, page_size: 6 },
+        meta: { silent: true }
+      })
+      traders.value = page.items.filter((trader) => trader.listed === true)
+      source.value = traders.value.length ? 'catalogue' : 'empty'
     } catch {
-      // Silent fallback — retain the mock seed. Never throw, never toast.
-    } finally {
-      loading.value = false
+      source.value = 'unavailable'
     }
   })
 
-  return { traders, loading }
+  return { traders, source }
 }

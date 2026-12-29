@@ -84,3 +84,48 @@
 .marketing-site input.m-mono-ctrl {
   font-family: var(--m-font-mono) !important;
 }
+
+/* Shared by the layout and its routed children. */
+.marketing-site :where(h1, h2, h3, h4, h5, p, dl, dd) { margin: 0; }
+.marketing-site .m-wrap {
+  max-width: var(--m-maxw);
+  margin: 0 auto;
+  padding-left: var(--m-pad);
+  padding-right: var(--m-pad);
+}
+
+/* shared button */
+.marketing-site .m-btn {
+  font-family: var(--m-font-display);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  padding: 9px 17px;
+  border: 1px solid var(--m-ink);
+  background: var(--m-ink);
+  color: var(--m-paper);
+  cursor: pointer;
+  border-radius: var(--m-radius);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.marketing-site .m-btn:hover {
+  background: var(--m-accent);
+  border-color: var(--m-accent);
+}
+.marketing-site .m-btn .arw {
+  font-family: var(--m-font-mono);
+  font-weight: 400;
+}
+.marketing-site .m-btn-accent {
+  background: var(--m-accent);
+  border-color: var(--m-accent);
+  color: var(--m-paper);
+}
+.marketing-site .m-btn-accent:hover {
+  background: var(--m-ink);
+  border-color: var(--m-ink);
+}

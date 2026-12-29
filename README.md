@@ -105,8 +105,8 @@ copy_trader/
 - **双主题架构**：公开营销站采用 **Institutional Clarity**（Swiss Editorial 亮色：纸白 + process orange `#FF4D00` + Inter Tight / Newsreader / Geist Mono）；登录后控制台沿用 **D1 Bloomberg Terminal**（石墨黑 + 琥珀 `#FFB400` + JetBrains Mono）。亮色主题作用域锁定 `.marketing-site`，与暗色控制台严格隔离（`:root` / `tokens.css` / `global.css` / `main.ts` dark 逻辑零改动）。
 - **公开营销站**：Home（落地页）/ Features（功能深页）/ Pricing（定价页），由 `MarketingLayout` 提供共享导航与页脚。
 - **中英双语 i18n**：vue-i18n（默认中文，可切英文），导航内置语言切换器，`<html lang>` 随 locale 同步；Element Plus 组件文案随之联动；CJK 字体兜底保证中文巨号标题不出豆腐块。
-- **响应式**：移动端 / 平板 / 桌面全适配（巨号标题 `clamp()` 流体字号，定价对比矩阵窄屏转堆叠卡）。
-- **数据**：营销页交易员榜单经 `usePublicTraders` 接 API，mock 种子打底 + 静默失败回退，后端接通即走真数据。
+- **响应式**：移动端 / 平板 / 桌面全适配（巨号标题 `clamp()` 流体字号，服务目录窄屏逐项堆叠）。
+- **数据**：首页在登录后读取 `GET /api/v1/traders/?listed=true&page_size=6` 的 `items`。访客、空目录与请求失败时明确标注模拟账户。权益图表使用虚构的每日余额。首页和定价页读取公开的 `GET /api/v1/shop/skus`，加载失败时不显示价格。启用 `VITE_USE_MOCK=true` 时两处均显示标有来源的示例。
 - **设计探索资产**：`design/marketing/` 保留 3 套差异化方向高保真原型（velocity / clarity / brutal）+ 5 维评审 + 截图。
 
 ## 六、里程碑（Roadmap）

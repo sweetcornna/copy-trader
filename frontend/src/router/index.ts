@@ -52,7 +52,8 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior() {
+  scrollBehavior(to) {
+    if (to.name === 'home' && to.hash === '#traders') return { el: to.hash, top: 82 }
     return { top: 0 }
   }
 })
